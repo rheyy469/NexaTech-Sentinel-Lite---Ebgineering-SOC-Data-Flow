@@ -1,0 +1,115 @@
+! ============================================================================
+! NexaTech Sentinel (Lite) — Mini SOC Lab
+! Device: SW1 (Distribution Switch — Cisco 2960-24TT)
+! Role:   VLAN Segmentation (10, 20, 99), 802.1Q Trunk, SPAN Port Mirroring
+! ============================================================================
+
+enable
+configure terminal
+
+hostname SW1
+no ip domain-lookup
+service password-encryption
+service timestamps log datetime msec
+service timestamps debug datetime msec
+
+enable secret NexaTech@Switch#2026
+
+banner motd #
+**********************************************************************
+  AUTHORIZED ACCESS ONLY — NexaTech Sentinel (Lite) Distribution (SW1)
+**********************************************************************
+#
+
+! --- VLAN Definitions ---
+vlan 10
+ name DMZ
+exit
+
+vlan 20
+ name INTERNAL_STAFF
+exit
+
+vlan 99
+ name SOC_MGMT
+exit
+
+! --- Uplink Trunk to R2 (Gi0/1) ---
+interface FastEthernet0/1
+ description TRUNK_UPLINK_TO_R2
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,99
+ no shutdown
+exit
+
+! --- VLAN 10: DMZ (Web-Server) ---
+interface FastEthernet0/2
+ description DMZ_WEB_SERVER
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ no shutdown
+exit
+
+! --- VLAN 20: Internal Staff (PC-Admin, PC-Staff) ---
+interface range FastEthernet0/10 - 11
+ description INTERNAL_STAFF_WORKSTATIONS
+ switchport mode access
+ switchport access vlan 20
+ spanning-tree portfast
+ no shutdown
+exit
+
+! --- VLAN 99: SOC & Management (Syslog-NTP-Server) ---
+interface FastEthernet0/20
+ description SOC_SYSLOG_NTP_SERVER
+ switchport mode access
+ switchport access vlan 99
+ spanning-tree portfast
+ no shutdown
+exit
+
+! --- Passive SPAN Destination Port (Sniffer-PC) ---
+interface FastEthernet0/24
+ description SPAN_MIRROR_DEST_SNIFFER_PC
+ no shutdown
+exit
+
+! --- Shutdown Unused Switch Ports ---
+interface range FastEthernet0/3 - 9, FastEthernet0/12 - 19, FastEthernet0/21 - 23, GigabitEthernet0/1 - 2
+ description UNUSED_PORT_SHUTDOWN
+ shutdown
+exit
+
+! --- Management SVI (VLAN 99) ---
+interface Vlan99
+ description MGMT_SVI_SOC_NETWORK
+ ip address 192.168.99.2 255.255.255.0
+ no shutdown
+exit
+
+ip default-gateway 192.168.99.1
+
+! --- SPAN / Port Mirroring Configuration ---
+monitor session 1 source interface Fa0/1 , Fa0/2
+monitor session 1 destination interface Fa0/24
+
+! --- Centralized Telemetry (NTP & Syslog -> SOC VLAN 99) ---
+ntp server 192.168.99.10
+logging host 192.168.99.10
+logging trap informational
+
+! --- Console & VTY Hardening ---
+line console 0
+ logging synchronous
+ exec-timeout 10 0
+exit
+
+line vty 0 4
+ logging synchronous
+ exec-timeout 10 0
+ transport input ssh
+exit
+
+end
+write memory

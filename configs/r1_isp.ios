@@ -1,0 +1,62 @@
+! ============================================================================
+! NexaTech Sentinel (Lite) — Mini SOC Lab
+! Device: R1 (ISP Edge Router — Cisco 1941/2911)
+! Role:   Routes external untrusted traffic (203.0.113.0/24) to R2 via WAN
+! ============================================================================
+
+enable
+configure terminal
+
+hostname R1
+no ip domain-lookup
+service password-encryption
+service timestamps log datetime msec
+service timestamps debug datetime msec
+
+enable secret NexaTech@ISP#2026
+
+banner motd #
+**********************************************************************
+  AUTHORIZED ACCESS ONLY — NexaTech Sentinel (Lite) ISP Edge (R1)
+  All sessions and telemetry are logged to centralized SOC Syslog.
+**********************************************************************
+#
+
+! --- Interface Configuration ---
+interface GigabitEthernet0/0
+ description LINK_TO_EXTERNAL_UNTRUSTED_LAN
+ ip address 203.0.113.1 255.255.255.0
+ no shutdown
+exit
+
+interface GigabitEthernet0/1
+ description WAN_TRANSIT_LINK_TO_R2
+ ip address 10.255.255.1 255.255.255.252
+ no shutdown
+exit
+
+! --- Static Routing toward NexaTech Internal Zones (via R2) ---
+ip route 172.16.10.0 255.255.255.0 10.255.255.2
+ip route 192.168.20.0 255.255.255.0 10.255.255.2
+ip route 192.168.99.0 255.255.255.0 10.255.255.2
+
+! --- Centralized Telemetry (NTP & Syslog -> SOC VLAN 99) ---
+ntp server 192.168.99.10
+logging host 192.168.99.10
+logging trap informational
+logging source-interface GigabitEthernet0/1
+
+! --- Console & VTY Hardening ---
+line console 0
+ logging synchronous
+ exec-timeout 10 0
+exit
+
+line vty 0 4
+ logging synchronous
+ exec-timeout 10 0
+ transport input ssh
+exit
+
+end
+write memory

@@ -1,0 +1,93 @@
+! ============================================================================
+! NexaTech Sentinel (Lite) — Mini SOC Lab
+! Device: R2 (Perimeter Edge Security Router — Cisco 1941/2911)
+! Role:   Router-on-a-Stick (VLAN 10, 20, 99), Extended ACL + Syslog/NTP
+! ============================================================================
+
+enable
+configure terminal
+
+hostname R2
+no ip domain-lookup
+service password-encryption
+service timestamps log datetime msec
+service timestamps debug datetime msec
+
+enable secret NexaTech@Edge#2026
+
+banner motd #
+**********************************************************************
+  AUTHORIZED ACCESS ONLY — NexaTech Sentinel (Lite) Edge Security (R2)
+  Unauthorized probing is blocked and logged to SOC Syslog Server.
+**********************************************************************
+#
+
+! --- Perimeter Extended ACL (Inbound on Gi0/0) ---
+ip access-list extended EXTERNAL_IN
+ remark Allow Public HTTP/HTTPS from External LAN to DMZ Web-Server
+ permit tcp 203.0.113.0 0.0.0.255 host 172.16.10.10 eq 80
+ permit tcp 203.0.113.0 0.0.0.255 host 172.16.10.10 eq 443
+ remark Block and log unauthorized probes to DMZ, Internal Staff, and SOC
+ deny ip any 172.16.10.0 0.0.0.255 log
+ deny ip any 192.168.20.0 0.0.0.255 log
+ deny ip any 192.168.99.0 0.0.0.255 log
+ remark Explicit catch-all deny with logging
+ deny ip any any log
+exit
+
+! --- WAN Interface (Connected to R1) ---
+interface GigabitEthernet0/0
+ description WAN_TRANSIT_LINK_TO_R1_UNTRUSTED
+ ip address 10.255.255.2 255.255.255.252
+ ip access-group EXTERNAL_IN in
+ no shutdown
+exit
+
+! --- 802.1Q Trunk Subinterfaces (Connected to SW1 Fa0/1) ---
+interface GigabitEthernet0/1
+ description TRUNK_TO_SW1_DISTRIBUTION
+ no ip address
+ no shutdown
+exit
+
+interface GigabitEthernet0/1.10
+ description GW_VLAN10_DMZ_PUBLIC
+ encapsulation dot1Q 10
+ ip address 172.16.10.1 255.255.255.0
+exit
+
+interface GigabitEthernet0/1.20
+ description GW_VLAN20_INTERNAL_STAFF
+ encapsulation dot1Q 20
+ ip address 192.168.20.1 255.255.255.0
+exit
+
+interface GigabitEthernet0/1.99
+ description GW_VLAN99_SOC_MANAGEMENT
+ encapsulation dot1Q 99
+ ip address 192.168.99.1 255.255.255.0
+exit
+
+! --- Default Route to ISP Edge (R1) ---
+ip route 0.0.0.0 0.0.0.0 10.255.255.1
+
+! --- Centralized Telemetry (NTP & Syslog -> SOC VLAN 99) ---
+ntp server 192.168.99.10
+logging host 192.168.99.10
+logging trap informational
+logging source-interface GigabitEthernet0/1.99
+
+! --- Console & VTY Hardening ---
+line console 0
+ logging synchronous
+ exec-timeout 10 0
+exit
+
+line vty 0 4
+ logging synchronous
+ exec-timeout 10 0
+ transport input ssh
+exit
+
+end
+write memory
