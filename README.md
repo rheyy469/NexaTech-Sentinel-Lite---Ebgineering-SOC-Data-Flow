@@ -14,9 +14,23 @@ A hands-on Mini Security Operations Center (SOC) and network security engineerin
 | :--- | :---: | :--- | :--- | :--- |
 | **External / Untrusted** | — | `203.0.113.0/24` | `203.0.113.1` (`R1 Gi0/0`) | `External-PC` (`203.0.113.10`) |
 | **WAN Transit** | — | `10.255.255.0/30` | — | `R1 Gi0/1` (`10.255.255.1`) ↔ `R2 Gi0/0` (`10.255.255.2`) |
-| **DMZ (Public Services)** | `10` | `172.16.10.0/24` | `172.16.10.1` (`R2 Gi0/1.10`) | `Web-Server` (`172.16.10.10`, `SW1 Fa0/2`, HTTP/HTTPS) |
+| **DMZ (Public Services)** | `10` | `172.16.10.0/24` | `172.16.10.1` (`R2 Gi0/1.10`) | `Web-Server` (`172.16.10.10`, `SW1 Fa0/2`, `HTTP (80)` / `HTTPS (443)`) |
 | **Internal Staff** | `20` | `192.168.20.0/24` | `192.168.20.1` (`R2 Gi0/1.20`) | `PC-Admin` (`192.168.20.10`, `SW1 Fa0/10`), `PC-Staff` (`192.168.20.11`, `SW1 Fa0/11`) |
-| **SOC & Management** | `99` | `192.168.99.0/24` | `192.168.99.1` (`R2 Gi0/1.99`) | `SW1` SVI (`192.168.99.2`), `Syslog-NTP-Server` (`192.168.99.10`, `SW1 Fa0/20`), `ubuntu-soc` (`192.168.99.20`), `Sniffer-PC` (Passive SPAN, `SW1 Fa0/24`) |
+| **SOC & Management** | `99` | `192.168.99.0/24` | `192.168.99.1` (`R2 Gi0/1.99`) | `SW1` SVI (`192.168.99.2`, Trunk `Fa0/1` → `R2 Gi0/1`), `Syslog-NTP-Server` (`192.168.99.10`, `SW1 Fa0/20`), `Sniffer-PC` (`SW1 Fa0/24`, Passive SPAN, No IP), `ubuntu-soc` (`192.168.99.20`, simulated UFW log source\*) |
+
+> **\*Lab Scope Note:** The Cisco Packet Tracer simulation consists of **9 core network devices** (`External-PC`, `R1`, `R2`, `SW1`, `Web-Server`, `PC-Admin`, `PC-Staff`, `Syslog-NTP-Server`, and `Sniffer-PC`). Host `ubuntu-soc` (`192.168.99.20`) is a simulated Linux firewall log source provided via [`logs/sample_ufw.log`](logs/sample_ufw.log) to test cross-layer correlation in [`scripts/soc_log_correlator.py`](scripts/soc_log_correlator.py).
+
+### SW1 Physical Port Allocation
+
+| Switch Port | Mode / Role | VLAN | Connected Device |
+| :--- | :--- | :---: | :--- |
+| `Fa0/1` | 802.1Q Trunk | `10, 20, 99` | `R2` (`Gi0/1`) |
+| `Fa0/2` | Access | `10` (DMZ) | `Web-Server` (`172.16.10.10`) |
+| `Fa0/10` | Access | `20` (Internal Staff) | `PC-Admin` (`192.168.20.10`) |
+| `Fa0/11` | Access | `20` (Internal Staff) | `PC-Staff` (`192.168.20.11`) |
+| `Fa0/20` | Access | `99` (SOC & Management) | `Syslog-NTP-Server` (`192.168.99.10`) |
+| `Fa0/24` | SPAN Destination | — (No IP) | `Sniffer-PC` (Passive Mirror of `Fa0/1`, `Fa0/2`) |
+| `Fa0/3–9`, `Fa0/12–19`, `Fa0/21–23`, `Gi0/1–2` | Administratively Shutdown | — | Unused ports (hardened) |
 
 ### SOC Data Flow
 
@@ -26,7 +40,7 @@ flowchart LR
     R1 --> R2["R2 (Edge Security)\nACL: EXTERNAL_IN"]
     R2 -->|"802.1Q Trunk\nVLAN 10, 20, 99"| SW1["SW1 (Distribution)\nCisco 2960-24TT"]
 
-    SW1 --> DMZ["VLAN 10: DMZ\nWeb-Server (172.16.10.10)"]
+    SW1 --> DMZ["VLAN 10: DMZ\nWeb-Server (172.16.10.10)\nHTTP (80) / HTTPS (443)"]
     SW1 --> STAFF["VLAN 20: Internal Staff\nPC-Admin / PC-Staff"]
     SW1 -.->|"SPAN Mirror\nFa0/1, Fa0/2 -> Fa0/24"| SNIFF["Sniffer-PC\nPassive Capture"]
 
@@ -43,8 +57,8 @@ flowchart LR
 
 ## Security Controls Implemented
 
-- **Perimeter Filtering (`configs/r2_edge_security.ios`):** Extended inbound ACL `EXTERNAL_IN` applied on `R2 Gi0/0` permits only `HTTP (80)` and `HTTPS (443)` from `203.0.113.0/24` to DMZ `Web-Server` (`172.16.10.10`), while explicitly denying and logging all unauthorized traffic to DMZ, Internal Staff, and SOC Management subnets.
-- **Layer 2 Segmentation & Port Hardening (`configs/sw1_distribution.ios`):** Isolates DMZ (`VLAN 10`), Internal Staff (`VLAN 20`), and SOC Management (`VLAN 99`) over an 802.1Q trunk (`Fa0/1`), enables `spanning-tree portfast` on access ports, and shuts down all unused switch ports.
+- **Perimeter Filtering (`configs/r2_edge_security.ios`):** Extended inbound ACL `EXTERNAL_IN` applied on `R2 Gi0/0` permits `HTTP (80)` and `HTTPS (443)` from `203.0.113.0/24` to DMZ `Web-Server` (`172.16.10.10`), plus explicit telemetry exceptions allowing `R1` (`10.255.255.1`) to send Syslog (`UDP 514`) and NTP (`UDP 123`) to `Syslog-NTP-Server` (`192.168.99.10`). All other inbound traffic to DMZ, Internal Staff, and SOC Management subnets is explicitly denied and logged.
+- **Layer 2 Segmentation & Port Hardening (`configs/sw1_distribution.ios`):** Isolates DMZ (`VLAN 10`), Internal Staff (`VLAN 20`), and SOC Management (`VLAN 99`) over an 802.1Q trunk (`Fa0/1`), enables `spanning-tree portfast` on access ports (`Fa0/2`, `Fa0/10`, `Fa0/11`, `Fa0/20`), and administratively shuts down all unused ports (`Fa0/3–9`, `Fa0/12–19`, `Fa0/21–23`, `Gi0/1–2`).
 - **Passive Traffic Inspection (SPAN):** `SW1` mirrors `Fa0/1` (R2 trunk uplink) and `Fa0/2` (DMZ Web-Server) to `Fa0/24` (`Sniffer-PC`) via `monitor session 1` for out-of-band packet inspection without an IP stack.
 - **Centralized Telemetry & Time Sync:** `R1`, `R2`, and `SW1` all synchronize clocks via NTP (`192.168.99.10`), emit millisecond-precision timestamps (`service timestamps log datetime msec`), and forward `informational`-level Syslog events to `192.168.99.10`.
 - **Management Hardening:** Password encryption (`service password-encryption`), SSH-only VTY access (`transport input ssh`), exec timeouts, and legal login banners configured across all network devices.

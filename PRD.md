@@ -66,3 +66,19 @@ nexatech-sentinel-lite/
 ├── incident_report.md             # Sample generated output from running the script on sample logs
 └── README.md                      # Minimal project title & placeholder only (to be written later)
 ```
+
+---
+
+## 6. Lab Topology & Infrastructure Alignment Notes
+
+- **Packet Tracer Simulation Scope (9 Core Devices):** The Cisco Packet Tracer topology comprises 9 core network devices: `External-PC` (`203.0.113.10`), `R1` (`203.0.113.1` / `10.255.255.1`), `R2` (`10.255.255.2` / Router-on-a-Stick), `SW1` (`192.168.99.2`), `Web-Server` (`172.16.10.10`), `PC-Admin` (`192.168.20.10`), `PC-Staff` (`192.168.20.11`), `Syslog-NTP-Server` (`192.168.99.10`), and `Sniffer-PC` (Passive SPAN, No IP).
+- **Simulated Linux Firewall Host (`ubuntu-soc`):** Host `ubuntu-soc` (`192.168.99.20`) is not a Packet Tracer node; it is a simulated Linux UFW firewall log source represented by `logs/sample_ufw.log` to validate cross-layer correlation in `scripts/soc_log_correlator.py`.
+- **DMZ `Web-Server` Services:** `Web-Server` (`172.16.10.10`, `VLAN 10`) exposes both `HTTP (80)` and `HTTPS (443)`, permitted inbound via `R2` Extended ACL `EXTERNAL_IN`.
+- **SW1 Physical Port Standard (`configs/sw1_distribution.ios`):**
+  - `Fa0/1`: 802.1Q Trunk to `R2` (`VLAN 10, 20, 99`)
+  - `Fa0/2`: `Web-Server` (Access `VLAN 10` — DMZ)
+  - `Fa0/10`: `PC-Admin` (Access `VLAN 20` — Internal Staff)
+  - `Fa0/11`: `PC-Staff` (Access `VLAN 20` — Internal Staff)
+  - `Fa0/20`: `Syslog-NTP-Server` (Access `VLAN 99` — SOC & Management)
+  - `Fa0/24`: `Sniffer-PC` (SPAN Destination Port, No IP)
+  - Unused ports administratively shut down: `Fa0/3–9`, `Fa0/12–19`, `Fa0/21–23`, `Gi0/1–2`
